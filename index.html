@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>School Stock</title>
+<link rel="icon" href="logo.jpg"/>
+<script src="school-config.js"></script>
+<script>if(!window.SCHOOL){ window.SCHOOL={missing:true,name:"",firebase:{}}; }</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<style>
+:root{--pri:#0D1B3E;--bg:#EEF3FB;--card:#fff;--line:#CBD5E1;--txt:#0F172A;--mut:#64748B;--ok:#166534;--bad:#B91C1C;--warn:#B45309;}
+*{box-sizing:border-box}
+html,body{overscroll-behavior-y:contain}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--txt);font-size:15px}
+.hide{display:none!important}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--pri);color:#fff;border:0;border-radius:9px;padding:10px 14px;font-weight:700}
+.btn.ghost{background:#E2E8F0;color:var(--txt)}
+.btn.red{background:var(--bad)}
+.btn.sm{padding:6px 10px;font-size:13px;border-radius:7px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fff}
+label{display:block;font-size:12px;font-weight:700;color:var(--mut);margin:10px 0 4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+.wrap{max-width:1000px;margin:0 auto;padding:0 14px 90px}
+/* login */
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:linear-gradient(160deg,var(--pri),#1e3a8a)}
+.lbox{background:#fff;border-radius:16px;padding:22px;width:100%;max-width:380px;text-align:center}
+.lbox img{width:84px;height:84px;border-radius:18px;object-fit:cover}
+.lbox h1{font-size:18px;margin:10px 0 2px}
+.lbox p{margin:0 0 8px;color:var(--mut);font-size:12px}
+.lbox .btn{width:100%;margin-top:12px}
+.link{background:none;border:0;color:var(--pri);font-weight:700;padding:8px}
+/* top bar + nav */
+header{background:var(--pri);color:#fff;position:sticky;top:0;z-index:20}
+.hbar{max-width:1000px;margin:0 auto;padding:10px 14px;display:flex;align-items:center;gap:10px}
+.hbar img{width:34px;height:34px;border-radius:8px;object-fit:cover}
+.hbar .nm{font-weight:800;font-size:14px;line-height:1.1}
+.hbar .rl{font-size:11px;opacity:.8}
+.hbar .sp{flex:1}
+nav{display:flex;gap:4px;max-width:1000px;margin:0 auto;padding:0 10px 8px;overflow-x:auto}
+nav button{background:rgba(255,255,255,.12);color:#fff;border:0;border-radius:8px;padding:8px 12px;font-weight:700;white-space:nowrap;font-size:13px}
+nav button.on{background:#fff;color:var(--pri)}
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:22px}
+.stat span{font-size:12px;color:var(--mut);font-weight:600}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{background:var(--pri);color:#fff;text-align:left;padding:8px;white-space:nowrap;position:sticky;top:0}
+td{padding:7px 8px;border-top:1px solid #E2E8F0;vertical-align:top}
+td.n,th.n{text-align:right}
+.tag{display:inline-block;border-radius:6px;padding:2px 7px;font-size:12px;font-weight:800}
+.tag.in{background:#DCFCE7;color:var(--ok)}.tag.out{background:#FEE2E2;color:var(--bad)}.tag.adjust{background:#FEF3C7;color:var(--warn)}
+.low{color:var(--bad);font-weight:800}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:0 0 auto}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+h2{font-size:17px;margin:16px 0 4px}
+.mut{color:var(--mut);font-size:13px}
+/* modal */
+#modal{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:flex-end;justify-content:center;z-index:50}
+#modal .m{background:#fff;border-radius:16px 16px 0 0;padding:16px;width:100%;max-width:520px;max-height:92vh;overflow:auto}
+@media(min-width:600px){#modal{align-items:center}#modal .m{border-radius:16px}}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;background:#0F172A;color:#fff;padding:10px 16px;border-radius:10px;z-index:99;max-width:92vw;font-weight:600}
+#toast.err{background:var(--bad)}
+.foot{text-align:center;color:var(--mut);font-size:11px;margin:20px 0}
+@media(max-width:520px){.g2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login">
+  <div class="lbox">
+    <img id="l-logo" src="logo.jpg" alt="School logo"/>
+    <h1 id="l-name"></h1>
+    <p id="l-sub">Stock &amp; Inventory</p>
+    <div id="l-warn" style="color:#B91C1C;font-weight:700;font-size:13px"></div>
+    <div id="reg-name-wrap" class="hide"><label style="text-align:left">Full name</label><input id="l-fullname" autocomplete="name"/></div>
+    <label style="text-align:left">Email</label><input id="l-email" type="email" autocomplete="username"/>
+    <label style="text-align:left">Password</label><input id="l-pass" type="password" autocomplete="current-password"/>
+    <button class="btn" id="l-go" onclick="doAuth()">Sign in</button>
+    <button class="link" id="l-toggle" onclick="toggleReg()">New staff? Create an account</button>
+    <div class="mut" id="l-msg" style="min-height:18px"></div>
+  </div>
+</div>
+
+<!-- WAITING -->
+<div id="pending" class="hide" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center">
+  <div class="card" style="max-width:380px"><h2>Waiting for approval</h2>
+    <p class="mut">Your account was created. The school admin must approve it before you can use the app.</p>
+    <button class="btn ghost" onclick="logout()">Log out</button></div>
+</div>
+
+<!-- APP -->
+<div id="app" class="hide">
+  <header>
+    <div class="hbar">
+      <img id="h-logo" src="logo.jpg" alt=""/>
+      <div><div class="nm" id="h-name"></div><div class="rl" id="h-role"></div></div>
+      <div class="sp"></div>
+      <button class="btn sm ghost" onclick="logout()">Log out</button>
+    </div>
+    <nav id="nav">
+      <button data-p="dash" class="on" onclick="go('dash')">Home</button>
+      <button data-p="items" onclick="go('items')">Items</button>
+      <button data-p="hist" onclick="go('hist')">History</button>
+      <button data-p="users" id="nav-users" class="hide" onclick="go('users')">Staff</button>
+    </nav>
+  </header>
+
+  <div class="wrap">
+    <!-- HOME -->
+    <div id="p-dash">
+      <div class="row" style="margin-top:14px">
+        <button class="btn" onclick="openMove('out')">📤 Issue stock</button>
+        <button class="btn" onclick="openMove('in')">📥 Receive stock</button>
+      </div>
+      <div class="stats" style="margin-top:12px" id="stats"></div>
+      <h2>Low stock</h2><div id="lowlist" class="tw"></div>
+      <h2>Latest activity</h2><div id="recent" class="tw"></div>
+    </div>
+
+    <!-- ITEMS -->
+    <div id="p-items" class="hide">
+      <div class="row" style="margin-top:14px">
+        <input id="i-search" placeholder="Search items…" oninput="renderItems()" style="flex:1;min-width:160px"/>
+        <button class="btn sm" id="i-add" onclick="openItem()">+ Add item</button>
+        <button class="btn sm ghost" onclick="exportStock('xlsx')">⬇️ Excel</button>
+        <button class="btn sm ghost" onclick="exportStock('pdf')">⬇️ PDF</button>
+      </div>
+      <div class="tw" style="margin-top:10px"><table id="i-table"></table></div>
+    </div>
+
+    <!-- HISTORY -->
+    <div id="p-hist" class="hide">
+      <div class="card">
+        <div class="g2">
+          <div><label>From</label><input type="date" id="h-from"/></div>
+          <div><label>To</label><input type="date" id="h-to"/></div>
+          <div><label>Type</label><select id="h-type"><option value="">All</option><option value="out">Issued</option><option value="in">Received</option><option value="adjust">Count adjustments</option></select></div>
+          <div><label>Search item / person</label><input id="h-q" placeholder="e.g. uniform or Grace"/></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" onclick="loadHistory()">Show history</button>
+          <button class="btn ghost" id="h-xl" onclick="exportHist('xlsx')">⬇️ Excel</button>
+          <button class="btn ghost" id="h-pd" onclick="exportHist('pdf')">⬇️ PDF</button>
+        </div>
+        <div class="mut" style="margin-top:6px">Shows the latest 500 records. Each click reads from the database, so don't press it repeatedly.</div>
+      </div>
+      <div class="tw"><table id="h-table"></table></div>
+    </div>
+
+    <!-- STAFF -->
+    <div id="p-users" class="hide">
+      <h2>Staff accounts</h2>
+      <div class="mut">New staff register themselves, then appear here as "pending". Choose a role and save.</div>
+      <div class="tw" style="margin-top:10px"><table id="u-table"></table></div>
+    </div>
+
+    <div class="foot" id="foot"></div>
+  </div>
+</div>
+
+<div id="modal" class="hide" onclick="if(event.target.id==='modal')closeModal()"><div class="m" id="modal-body"></div></div>
+<div id="toast" class="hide"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=t=>String(t==null?"":t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const CUR=()=>SCHOOL.currency||"₦";
+const fmt=n=>Number(n||0).toLocaleString("en-NG");
+const money=n=>CUR()+fmt(n);
+let auth,db,me=null,items=[],moves=[],users=[],regMode=false;
+const isAdmin=()=>me&&me.role==="admin";
+
+function toast(m,err){ const t=$("toast"); t.textContent=m; t.className=err?"err":""; clearTimeout(toast._t); toast._t=setTimeout(()=>t.className="hide",err?5000:2500); }
+function dbErr(e){
+  const c=e&&e.code||"";
+  if(c==="resource-exhausted") return "The free daily database limit is used up. Try again after 9am.";
+  if(c==="permission-denied") return "You don't have permission to do that.";
+  if(c==="unavailable"||/network|offline/i.test(e&&e.message||"")) return "No connection. Check your internet and try again.";
+  return (e&&e.message)||String(e);
+}
+function today(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+
+/* ───────── start ───────── */
+function init(){
+  const root=document.documentElement; if(SCHOOL.themeColor) root.style.setProperty("--pri",SCHOOL.themeColor);
+  document.title=SCHOOL.appTitle||SCHOOL.name||"Stock";
+  $("l-name").textContent=SCHOOL.name||""; $("h-name").textContent=SCHOOL.shortName||SCHOOL.name||"";
+  $("foot").textContent=[SCHOOL.name,SCHOOL.developerCredit].filter(Boolean).join(" · ");
+  if(SCHOOL.missing||!SCHOOL.firebase||!SCHOOL.firebase.apiKey){ $("l-warn").textContent="School settings (school-config.js) are missing or not filled in."; $("l-go").disabled=true; return; }
+  if(typeof firebase==="undefined"){ $("l-warn").textContent="Could not load. Check your internet and reload."; return; }
+  firebase.initializeApp(SCHOOL.firebase); auth=firebase.auth(); db=firebase.firestore();
+  auth.onAuthStateChanged(onUser);
+}
+function toggleReg(){
+  regMode=!regMode;
+  $("reg-name-wrap").classList.toggle("hide",!regMode);
+  $("l-go").textContent=regMode?"Create account":"Sign in";
+  $("l-toggle").textContent=regMode?"Already have an account? Sign in":"New staff? Create an account";
+  $("l-msg").textContent="";
+}
+async function doAuth(){
+  const email=$("l-email").value.trim().toLowerCase(), pass=$("l-pass").value, msg=$("l-msg");
+  if(!email||!pass){ msg.textContent="Enter your email and password."; return; }
+  $("l-go").disabled=true; msg.textContent="Please wait…";
+  try{
+    if(regMode){
+      const name=$("l-fullname").value.trim(); if(!name){ msg.textContent="Enter your full name."; return; }
+      window.__regName=name;
+      await auth.createUserWithEmailAndPassword(email,pass);
+    }else await auth.signInWithEmailAndPassword(email,pass);
+    msg.textContent="";
+  }catch(e){
+    const m={"auth/invalid-credential":"Wrong email or password.","auth/wrong-password":"Wrong email or password.","auth/user-not-found":"No account with that email.","auth/email-already-in-use":"That email already has an account. Sign in instead.","auth/weak-password":"Password must be at least 6 characters.","auth/invalid-email":"That email is not valid."};
+    msg.textContent=m[e.code]||dbErr(e);
+  }finally{ $("l-go").disabled=false; }
+}
+function logout(){ auth.signOut(); }
+
+async function onUser(u){
+  if(!u){ me=null; items=[]; $("app").classList.add("hide"); $("pending").classList.add("hide"); $("login").classList.remove("hide"); return; }
+  try{
+    const ref=db.collection("users").doc(u.uid);
+    let snap=await ref.get();
+    if(!snap.exists){
+      await ref.set({name:window.__regName||(u.email||"").split("@")[0],email:(u.email||"").toLowerCase(),role:"pending",createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      snap=await ref.get();
+    }
+    me={uid:u.uid,...snap.data()};
+  }catch(e){ $("login").classList.remove("hide"); $("l-msg").textContent=dbErr(e); return; }
+  $("login").classList.add("hide");
+  if(me.role!=="admin"&&me.role!=="storekeeper"){ $("pending").classList.remove("hide"); $("app").classList.add("hide"); return; }
+  $("pending").classList.add("hide"); $("app").classList.remove("hide");
+  $("h-role").textContent=(me.name||"")+" · "+(me.role==="admin"?"Admin":"Storekeeper");
+  $("nav-users").classList.toggle("hide",!isAdmin());
+  $("i-add").classList.toggle("hide",!isAdmin());
+  $("h-from").value=""; $("h-to").value="";
+  await loadItems(); go("dash");
+}
+/* ───────── navigation ───────── */
+function go(p){
+  ["dash","items","hist","users"].forEach(x=>$("p-"+x).classList.toggle("hide",x!==p));
+  document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));
+  if(p==="dash") renderDash(); if(p==="items") renderItems(); if(p==="users") loadUsers();
+  window.scrollTo(0,0);
+}
+/* ───────── items ───────── */
+async function loadItems(){
+  try{ const s=await db.collection("items").get(); items=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.name).localeCompare(String(b.name))); }
+  catch(e){ toast(dbErr(e),true); }
+}
+const isLow=i=>Number(i.minQty||0)>0 && Number(i.qty||0)<=Number(i.minQty||0);
+function renderDash(){
+  const total=items.reduce((a,i)=>a+Number(i.qty||0)*Number(i.price||0),0), low=items.filter(isLow);
+  $("stats").innerHTML=`<div class="stat"><b>${items.length}</b><span>Items</span></div>
+   <div class="stat"><b class="${low.length?"low":""}">${low.length}</b><span>Low stock</span></div>
+   <div class="stat"><b>${money(total)}</b><span>Stock value</span></div>`;
+  $("lowlist").innerHTML=low.length?`<table><tr><th>Item</th><th class="n">In stock</th><th class="n">Warn at</th></tr>${low.map(i=>`<tr><td>${esc(i.name)}</td><td class="n low">${fmt(i.qty)} ${esc(i.unit||"")}</td><td class="n">${fmt(i.minQty)}</td></tr>`).join("")}</table>`:`<div class="mut" style="padding:12px">Nothing is running low.</div>`;
+  loadRecent();
+}
+async function loadRecent(){
+  try{
+    const s=await db.collection("movements").orderBy("ts","desc").limit(8).get();
+    const m=s.docs.map(d=>d.data());
+    $("recent").innerHTML=m.length?`<table><tr><th>Date</th><th>Item</th><th></th><th class="n">Qty</th><th>To / from</th></tr>${m.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.itemName)}</td><td>${tag(r.type)}</td><td class="n">${fmt(r.qty)}</td><td>${esc(r.recipient||"")}</td></tr>`).join("")}</table>`:`<div class="mut" style="padding:12px">No activity yet.</div>`;
+  }catch(e){ $("recent").innerHTML=`<div class="mut" style="padding:12px">${esc(dbErr(e))}</div>`; }
+}
+const tag=t=>`<span class="tag ${t}">${t==="in"?"Received":t==="out"?"Issued":"Count"}</span>`;
+function renderItems(){
+  const q=$("i-search").value.trim().toLowerCase();
+  const list=items.filter(i=>!q||(i.name+" "+(i.category||"")).toLowerCase().includes(q));
+  $("i-table").innerHTML=`<tr><th>Item</th><th>Category</th><th class="n">Price</th><th class="n">In stock</th><th></th></tr>`+
+   (list.length?list.map(i=>`<tr><td><b>${esc(i.name)}</b></td><td>${esc(i.category||"")}</td><td class="n">${money(i.price)}</td>
+     <td class="n ${isLow(i)?"low":""}">${fmt(i.qty)} ${esc(i.unit||"")}${isLow(i)?" ⚠️":""}</td>
+     <td style="white-space:nowrap"><button class="btn sm" onclick="openMove('out','${i.id}')">Issue</button> <button class="btn sm ghost" onclick="openMove('in','${i.id}')">Receive</button>
+     ${isAdmin()?` <button class="btn sm ghost" onclick="openItem('${i.id}')">Edit</button>`:""}</td></tr>`).join(""):`<tr><td colspan="5" class="mut">No items yet.${isAdmin()?" Tap “+ Add item”.":""}</td></tr>`);
+}
+function openModal(h){ $("modal-body").innerHTML=h; $("modal").classList.remove("hide"); }
+function closeModal(){ $("modal").classList.add("hide"); }
+function openItem(id){
+  if(!isAdmin()) return;
+  const it=id?items.find(x=>x.id===id):{name:"",category:(SCHOOL.categories||[])[0]||"",unit:"pcs",price:"",qty:0,minQty:""};
+  const cats=[...new Set([...(SCHOOL.categories||[]),...items.map(i=>i.category).filter(Boolean)])];
+  openModal(`<h2 style="margin-top:0">${id?"Edit item":"Add item"}</h2>
+   <label>Item name</label><input id="f-name" value="${esc(it.name)}"/>
+   <div class="g2"><div><label>Category</label><input id="f-cat" list="cats" value="${esc(it.category)}"/><datalist id="cats">${cats.map(c=>`<option value="${esc(c)}">`).join("")}</datalist></div>
+   <div><label>Unit (pcs, pack, set…)</label><input id="f-unit" value="${esc(it.unit)}"/></div>
+   <div><label>Price each (${esc(CUR())})</label><input id="f-price" type="number" min="0" inputmode="decimal" value="${esc(it.price)}"/></div>
+   <div><label>Warn me when stock is at or below</label><input id="f-min" type="number" min="0" inputmode="numeric" value="${esc(it.minQty)}"/></div></div>
+   ${id?`<div class="mut" style="margin-top:8px">Current stock: <b>${fmt(it.qty)}</b>. To change the count, use Receive/Issue, or “Fix count” below if a stock-take shows a different number.</div>`
+       :`<label>Opening stock (how many you have now)</label><input id="f-qty" type="number" min="0" inputmode="numeric" value="0"/>`}
+   <div class="row" style="margin-top:14px"><button class="btn" onclick="saveItem('${id||""}')">Save</button>
+   ${id?`<button class="btn ghost" onclick="openAdjust('${id}')">Fix count</button><button class="btn red" onclick="delItem('${id}')">Delete</button>`:""}
+   <button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
+}
+async function saveItem(id){
+  const name=$("f-name").value.trim(); if(!name){ toast("Enter the item name",true); return; }
+  const base={name,category:$("f-cat").value.trim(),unit:$("f-unit").value.trim()||"pcs",price:Number($("f-price").value||0),minQty:Number($("f-min").value||0)};
+  try{
+    if(id){ await db.collection("items").doc(id).update(base); }
+    else{
+      const q=Number($("f-qty").value||0);
+      const ref=db.collection("items").doc();
+      await db.runTransaction(async tx=>{
+        tx.set(ref,{...base,qty:q,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+        if(q>0) tx.set(db.collection("movements").doc(),{itemId:ref.id,itemName:name,category:base.category,unit:base.unit,price:base.price,type:"in",qty:q,qtyBefore:0,qtyAfter:q,recipientType:"",recipient:"Opening stock",note:"Opening stock",date:today(),byUid:me.uid,byName:me.name||"",ts:firebase.firestore.FieldValue.serverTimestamp()});
+      });
+    }
+    closeModal(); toast("Saved"); await loadItems(); renderItems(); renderDash();
+  }catch(e){ toast(dbErr(e),true); }
+}
+async function delItem(id){
+  if(!confirm("Delete this item? Its past history stays in the records.")) return;
+  try{ await db.collection("items").doc(id).delete(); closeModal(); toast("Deleted"); await loadItems(); renderItems(); }catch(e){ toast(dbErr(e),true); }
+}
+function openAdjust(id){
+  const it=items.find(x=>x.id===id);
+  openModal(`<h2 style="margin-top:0">Fix count: ${esc(it.name)}</h2><div class="mut">Use after a stock-take when the real count is different. The change is recorded in History.</div>
+   <label>Real count now</label><input id="a-qty" type="number" min="0" inputmode="numeric" value="${esc(it.qty)}"/>
+   <label>Reason</label><input id="a-note" placeholder="e.g. stock-take, damaged, lost"/>
+   <div class="row" style="margin-top:14px"><button class="btn" onclick="doMove('adjust','${id}')">Save count</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
+}
+/* ───────── issue / receive ───────── */
+function openMove(type,id){
+  if(!items.length){ toast("Add items first (Items → Add item)",true); return; }
+  const out=type==="out";
+  openModal(`<h2 style="margin-top:0">${out?"Issue stock":"Receive stock"}</h2>
+   <label>Item</label><select id="m-item" onchange="moveHint()">${items.map(i=>`<option value="${i.id}" ${i.id===id?"selected":""}>${esc(i.name)} (${fmt(i.qty)} ${esc(i.unit||"")})</option>`).join("")}</select>
+   <div class="g2"><div><label>Quantity</label><input id="m-qty" type="number" min="1" inputmode="numeric"/></div>
+   <div><label>Date</label><input id="m-date" type="date" value="${today()}"/></div></div>
+   <div id="m-hint" class="mut"></div>
+   ${out?`<div class="g2"><div><label>Issued to</label><select id="m-rt">${(SCHOOL.recipientTypes||["Student","Teacher","Class","Other"]).map(t=>`<option>${esc(t)}</option>`).join("")}</select></div>
+   <div><label>Name (e.g. child's name, class)</label><input id="m-rec"/></div></div>`
+   :`<label>Received from (supplier)</label><input id="m-rec" placeholder="Supplier name"/>`}
+   <label>Note (optional)</label><input id="m-note" placeholder="${out?"e.g. paid, free, replacement":"e.g. invoice number"}"/>
+   <div class="row" style="margin-top:14px"><button class="btn" id="m-go" onclick="doMove('${type}')">${out?"Issue":"Save"}</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
+  moveHint();
+}
+function moveHint(){ const s=$("m-item"); if(!s) return; const it=items.find(x=>x.id===s.value); $("m-hint").textContent=it?`In stock: ${fmt(it.qty)} ${it.unit||""}`:""; }
+async function doMove(type,adjId){
+  const itemId=adjId||$("m-item").value, it=items.find(x=>x.id===itemId); if(!it) return;
+  let q, rt="", rec="", note="", date=today();
+  if(type==="adjust"){ q=Number($("a-qty").value); note=$("a-note").value.trim()||"Count adjusted"; rec="Stock-take"; }
+  else{
+    q=Number($("m-qty").value); date=$("m-date").value||today(); note=$("m-note").value.trim(); rec=($("m-rec")?$("m-rec").value.trim():"");
+    if($("m-rt")) rt=$("m-rt").value;
+    if(!(q>0)||Math.floor(q)!==q){ toast("Enter a whole number quantity",true); return; }
+    if(type==="out"&&!rec){ toast("Enter who the item is issued to",true); return; }
+  }
+  if(type==="adjust"&&(!(q>=0)||Math.floor(q)!==q)){ toast("Enter a whole number",true); return; }
+  const btn=$("m-go"); if(btn) btn.disabled=true;
+  try{
+    let after=0, before=0;
+    await db.runTransaction(async tx=>{
+      const ref=db.collection("items").doc(itemId), snap=await tx.get(ref);
+      if(!snap.exists) throw new Error("This item no longer exists.");
+      before=Number(snap.data().qty||0);
+      after=type==="in"?before+q:type==="out"?before-q:q;
+      if(after<0) throw new Error("Not enough stock. Only "+before+" left.");
+      tx.update(ref,{qty:after});
+      tx.set(db.collection("movements").doc(),{itemId,itemName:it.name,category:it.category||"",unit:it.unit||"",price:Number(it.price||0),
+        type,qty:q,qtyBefore:before,qtyAfter:after,recipientType:rt,recipient:rec,note,date,byUid:me.uid,byName:me.name||"",
+        ts:firebase.firestore.FieldValue.serverTimestamp()});
+    });
+    it.qty=after; closeModal();
+    toast(type==="out"?`Issued ${q} ${it.name}. ${after} left.`:type==="in"?`Received ${q} ${it.name}. Now ${after}.`:"Count saved");
+    renderItems(); renderDash();
+  }catch(e){ toast(dbErr(e),true); if(btn) btn.disabled=false; }
+}
+/* ───────── history ───────── */
+let histRows=[];
+async function loadHistory(){
+  $("h-table").innerHTML=`<tr><td class="mut" style="padding:12px">Loading…</td></tr>`;
+  try{
+    const s=await db.collection("movements").orderBy("ts","desc").limit(500).get();
+    const from=$("h-from").value, to=$("h-to").value, ty=$("h-type").value, q=$("h-q").value.trim().toLowerCase();
+    histRows=s.docs.map(d=>d.data()).filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!ty||r.type===ty)&&
+      (!q||(String(r.itemName)+" "+(r.recipient||"")+" "+(r.note||"")).toLowerCase().includes(q)));
+    $("h-table").innerHTML=`<tr><th>Date</th><th>Item</th><th></th><th class="n">Qty</th><th class="n">Left</th><th>To / from</th><th>Note</th><th>By</th></tr>`+
+      (histRows.length?histRows.map(r=>`<tr><td style="white-space:nowrap">${esc(r.date)}</td><td>${esc(r.itemName)}</td><td>${tag(r.type)}</td><td class="n">${fmt(r.qty)}</td><td class="n">${fmt(r.qtyAfter)}</td>
+        <td>${esc((r.recipientType?r.recipientType+": ":"")+(r.recipient||""))}</td><td>${esc(r.note||"")}</td><td>${esc(r.byName||"")}</td></tr>`).join(""):`<tr><td colspan="8" class="mut">No records match.</td></tr>`);
+  }catch(e){ $("h-table").innerHTML=`<tr><td class="mut" style="padding:12px">${esc(dbErr(e))}</td></tr>`; }
+}
+/* ───────── staff ───────── */
+async function loadUsers(){
+  if(!isAdmin()) return;
+  $("u-table").innerHTML=`<tr><td class="mut" style="padding:12px">Loading…</td></tr>`;
+  try{
+    const s=await db.collection("users").get(); users=s.docs.map(d=>({id:d.id,...d.data()}));
+    $("u-table").innerHTML=`<tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr>`+users.map(u=>`<tr><td>${esc(u.name||"")}</td><td>${esc(u.email||"")}</td>
+      <td><select id="r-${u.id}" ${u.id===me.uid?"disabled":""}>${[["pending","Pending"],["storekeeper","Storekeeper"],["admin","Admin"],["disabled","Disabled"]].map(([v,l])=>`<option value="${v}" ${u.role===v?"selected":""}>${l}</option>`).join("")}</select></td>
+      <td>${u.id===me.uid?"":`<button class="btn sm" onclick="saveRole('${u.id}')">Save</button>`}</td></tr>`).join("");
+  }catch(e){ $("u-table").innerHTML=`<tr><td class="mut" style="padding:12px">${esc(dbErr(e))}</td></tr>`; }
+}
+async function saveRole(id){
+  try{ await db.collection("users").doc(id).update({role:$("r-"+id).value}); toast("Saved"); }catch(e){ toast(dbErr(e),true); }
+}
+/* ───────── downloads ───────── */
+function title(t){ return `${(SCHOOL.name||"").toUpperCase()} — ${t} — ${new Date().toLocaleDateString("en-GB")}`; }
+function saveXlsx(name,head,rows,t){
+  if(!window.XLSX){ toast("Excel library still loading, try again",true); return; }
+  const ws=XLSX.utils.aoa_to_sheet([[t],[],head,...rows]); ws["!cols"]=head.map((h,i)=>({wch:i===0?30:16}));
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"Sheet1"); XLSX.writeFile(wb,`${SCHOOL.fileSlug||"School"}_${name}_${today()}.xlsx`);
+}
+function savePdf(name,head,rows,t,landscape){
+  if(!window.jspdf||!window.jspdf.jsPDF){ toast("PDF library still loading, try again",true); return; }
+  const doc=new window.jspdf.jsPDF({orientation:landscape?"landscape":"portrait",unit:"mm",format:"a4"});
+  if(typeof doc.autoTable!=="function"){ toast("PDF table tool still loading, try again",true); return; }
+  doc.setFontSize(11); doc.setFont("helvetica","bold"); doc.text(t,10,12);
+  doc.autoTable({head:[head],body:rows,startY:16,theme:"grid",styles:{fontSize:8,cellPadding:1.4,lineColor:[0,0,0],lineWidth:.25,textColor:[0,0,0]},headStyles:{fillColor:[0,0,0],textColor:255},margin:{left:8,right:8}});
+  doc.save(`${SCHOOL.fileSlug||"School"}_${name}_${today()}.pdf`);
+}
+function exportStock(kind){
+  const head=["ITEM","CATEGORY","UNIT","PRICE","IN STOCK","VALUE"];
+  const rows=items.map(i=>[i.name,i.category||"",i.unit||"",Number(i.price||0),Number(i.qty||0),Number(i.price||0)*Number(i.qty||0)]);
+  rows.push(["TOTAL","","","","",rows.reduce((a,r)=>a+r[5],0)]);
+  kind==="xlsx"?saveXlsx("StockList",head,rows,title("STOCK LIST")):savePdf("StockList",head,rows.map(r=>r.map((v,i)=>i>=3&&v!==""?fmt(v):v)),title("STOCK LIST"),false);
+}
+function exportHist(kind){
+  if(!histRows.length){ toast("Click “Show history” first",true); return; }
+  const head=["DATE","ITEM","TYPE","QTY","LEFT","TO / FROM","NOTE","BY"];
+  const rows=histRows.map(r=>[r.date,r.itemName,r.type==="in"?"Received":r.type==="out"?"Issued":"Count",r.qty,r.qtyAfter,(r.recipientType?r.recipientType+": ":"")+(r.recipient||""),r.note||"",r.byName||""]);
+  kind==="xlsx"?saveXlsx("History",head,rows,title("STOCK HISTORY")):savePdf("History",head,rows,title("STOCK HISTORY"),true);
+}
+/* confirm before an accidental refresh (each refresh re-reads the database) */
+window.addEventListener("beforeunload",e=>{ if(me&&!$("app").classList.contains("hide")){ e.preventDefault(); e.returnValue=""; } });
+window.addEventListener("load",init);
+</script>
+</body>
+</html>
