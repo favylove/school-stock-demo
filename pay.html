@@ -42,11 +42,18 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:8px 4px;bord
     <label>What are you paying for?</label><select id="fee" onchange="feeChanged()"></select>
     <div id="amtbox"><div class="amt" id="amt"></div></div>
     <div id="custom" class="hide"><label>Amount</label><input id="cust" type="number" min="1" inputmode="numeric"/></div>
-    <label>Child's full name</label><input id="child" autocomplete="off"/>
-    <label>Child's class</label><input id="cls" placeholder="e.g. Primary 3"/>
+    <div id="admbox">
+      <label>Child's admission number</label>
+      <div style="display:flex;gap:8px"><input id="adm" autocomplete="off" placeholder="e.g. 2024-001" style="flex:1" oninput="admChanged()"/><button class="btn ghost" style="width:auto;margin:0;padding:0 16px" onclick="findChild()">Find</button></div>
+      <div id="found" class="hide" style="margin-top:10px;background:#DCFCE7;border-radius:10px;padding:10px;font-weight:700"></div>
+    </div>
+    <div id="manual" class="hide">
+      <label>Child's full name</label><input id="child" autocomplete="off"/>
+      <label>Child's class</label><select id="cls"></select>
+    </div>
     <label>Parent's name</label><input id="pname" autocomplete="name"/>
     <label>Parent's phone number</label><input id="pphone" type="tel" inputmode="tel" autocomplete="tel"/>
-    <label>Email (optional)</label><input id="pemail" type="email" autocomplete="email"/>
+    <label id="lbl-email">Email (optional)</label><input id="pemail" type="email" autocomplete="email"/>
     <div class="err" id="err"></div>
     <button class="btn" id="pay" onclick="pay()">Pay</button>
   </div>
@@ -67,7 +74,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:8px 4px;bord
 const $=id=>document.getElementById(id);
 const esc=t=>String(t==null?"":t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>(SCHOOL.currency||"₦")+Number(n||0).toLocaleString("en-NG");
-let db,fees=[],last=null;
+let db,fees=[],last=null,pupil=null,needAdm=true;
+const admId=v=>String(v||"").trim().toUpperCase().replace(/[\s\/\\.#?\[\]]+/g,"-");
 function today(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function note(t){ $("form").classList.add("hide"); $("done").classList.add("hide"); const m=$("msg"); m.classList.remove("hide"); m.innerHTML=t; }
 async function init(){
@@ -79,14 +87,18 @@ async function init(){
   const rid=new URLSearchParams(location.search).get("r");
   if(rid){ return showReceiptById(rid); }
   const mode=(SCHOOL.payments&&SCHOOL.payments.mode)||"";
-  if(mode!=="demo"){ note("<b>Online payment is not open yet.</b><br><span style='color:var(--mut)'>Please check with the school office.</span>"); return; }
-  $("demo").classList.remove("hide");
+  if(mode!=="demo"&&!(mode==="paystack"&&SCHOOL.payments.publicKey)){ note("<b>Online payment is not open yet.</b><br><span style='color:var(--mut)'>Please check with the school office.</span>"); return; }
+  if(mode==="demo") $("demo").classList.remove("hide");
+  else { $("lbl-email").textContent="Email (needed for your payment)"; const s=document.createElement("script"); s.src="https://js.paystack.co/v1/inline.js"; document.head.appendChild(s); }
   try{
     const s=await db.collection("feeTypes").get();
     fees=s.docs.map(d=>({id:d.id,...d.data()})).filter(f=>f.active!==false).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
   }catch(e){ note("Could not load the fee list. Please try again."); return; }
   if(!fees.length){ note("No fees are available to pay yet."); return; }
   $("fee").innerHTML=fees.map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join("");
+  needAdm=!(SCHOOL.payments&&SCHOOL.payments.requireAdmissionNo===false);
+  $("cls").innerHTML=((SCHOOL.classes&&SCHOOL.classes.length)?SCHOOL.classes:["Creche","Nursery 1","Nursery 2","Primary 1","Primary 2","Primary 3","Primary 4","Primary 5","Primary 6","JSS 1","JSS 2","JSS 3","SS 1","SS 2","SS 3"]).map(c=>"<option>"+esc(c)+"</option>").join("");
+  $("admbox").classList.toggle("hide",!needAdm); $("manual").classList.toggle("hide",needAdm);
   $("form").classList.remove("hide"); feeChanged();
 }
 function curFee(){ return fees.find(f=>f.id===$("fee").value); }
@@ -95,9 +107,21 @@ function feeChanged(){
   $("amtbox").classList.toggle("hide",!fixed); $("custom").classList.toggle("hide",fixed);
   $("amt").textContent=money(f.amount); $("pay").textContent=fixed?"Pay "+money(f.amount):"Pay";
 }
+function admChanged(){ pupil=null; $("found").classList.add("hide"); }
+async function findChild(){
+  const id=admId($("adm").value), err=$("err"); err.textContent=""; admChanged();
+  if(!id){ err.textContent="Enter the admission number."; return; }
+  try{
+    const s=await db.collection("pupils").doc(id).get();
+    if(!s.exists){ err.textContent="Admission number not found. Check it or ask the school office."; return; }
+    pupil={id,...s.data()}; const f=$("found"); f.textContent="✓ "+pupil.name+(pupil.className?" · "+pupil.className:""); f.classList.remove("hide");
+  }catch(e){ err.textContent="Could not check the number. Try again."; }
+}
 async function pay(){
   const f=curFee(), err=$("err"); err.textContent="";
-  const child=$("child").value.trim(), cls=$("cls").value.trim(), pname=$("pname").value.trim(), phone=$("pphone").value.trim(), email=$("pemail").value.trim();
+  if(needAdm&&!pupil) await findChild();
+  if(needAdm&&!pupil){ if(!err.textContent) err.textContent="Find the child first."; return; }
+  const child=needAdm?pupil.name:$("child").value.trim(), cls=needAdm?(pupil.className||"-"):$("cls").value.trim(), pname=$("pname").value.trim(), phone=$("pphone").value.trim(), email=$("pemail").value.trim();
   const amount=Number(f.amount)>0?Number(f.amount):Number($("cust").value);
   if(child.length<3){ err.textContent="Enter the child's full name."; return; }
   if(!cls){ err.textContent="Enter the child's class."; return; }
@@ -105,7 +129,8 @@ async function pay(){
   if(phone.replace(/\D/g,"").length<7){ err.textContent="Enter a valid phone number."; return; }
   if(!(amount>0)||amount>5000000){ err.textContent="Enter a valid amount."; return; }
   const code=Math.random().toString(36).slice(2,7).toUpperCase();
-  const p={child,className:cls,parentName:pname,parentPhone:phone,parentEmail:email,feeTypeId:f.id,feeName:f.name,amount,
+  if(SCHOOL.payments.mode==="paystack") return payPaystack({admNo:needAdm?pupil.id:"",child,className:cls,parentName:pname,parentPhone:phone,parentEmail:email,feeTypeId:f.id,feeName:f.name,amount});
+  const p={admNo:needAdm?pupil.id:"",child,className:cls,parentName:pname,parentPhone:phone,parentEmail:email,feeTypeId:f.id,feeName:f.name,amount,
     status:"paid",method:"demo",ref:"DEMO-"+code,receiptNo:"RCP-"+today().replace(/-/g,"")+"-"+code,date:today(),
     createdAt:firebase.firestore.FieldValue.serverTimestamp()};
   $("pay").disabled=true; $("pay").textContent="Processing…";
@@ -113,15 +138,46 @@ async function pay(){
     const ref=db.collection("payments").doc(); await ref.set(p); p.id=ref.id; showDone(p);
   }catch(e){ err.textContent="Payment could not be saved. Please try again."; $("pay").disabled=false; feeChanged(); }
 }
+const FN=()=>SCHOOL.payments.functionBase||("https://us-central1-"+SCHOOL.firebase.projectId+".cloudfunctions.net");
+async function payPaystack(base){
+  const err=$("err");
+  if(!/^\S+@\S+\.\S+$/.test(base.parentEmail)){ err.textContent="Enter a valid email address. Paystack needs it to send your payment confirmation."; return; }
+  if(typeof PaystackPop==="undefined"){ err.textContent="Payment window is still loading. Wait a moment and try again."; return; }
+  const ref="KP"+Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,8).toUpperCase();
+  const p={...base,status:"pending",method:"paystack",ref,receiptNo:"",date:today(),createdAt:firebase.firestore.FieldValue.serverTimestamp()};
+  $("pay").disabled=true; $("pay").textContent="Opening payment…";
+  let id;
+  try{ const d=db.collection("payments").doc(); await d.set(p); id=d.id; }catch(e){ err.textContent="Could not start the payment. Please try again."; $("pay").disabled=false; feeChanged(); return; }
+  PaystackPop.setup({
+    key:SCHOOL.payments.publicKey, email:base.parentEmail, amount:Math.round(base.amount*100), currency:"NGN", ref,
+    metadata:{custom_fields:[{display_name:"Child",variable_name:"child",value:base.child},{display_name:"Class",variable_name:"class",value:base.className},{display_name:"Paying for",variable_name:"fee",value:base.feeName},{display_name:"Admission no.",variable_name:"adm",value:base.admNo||"-"}]},
+    callback:function(){ confirmPayment(id); },
+    onClose:function(){ $("pay").disabled=false; feeChanged(); err.innerHTML="Payment window closed. If you were not charged, tap Pay to try again. If your bank took the money, <a href='?r="+id+"'>open your receipt here</a> in a minute."; }
+  }).openIframe();
+}
+async function confirmPayment(id){
+  note("<b>Confirming your payment…</b><br><span style='color:var(--mut)'>Please do not close this page.</span>");
+  for(let i=0;i<5;i++){
+    try{
+      const r=await fetch(FN()+"/verifyPayment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})}); const j=await r.json();
+      if(j.ok){ return showReceiptById(id); }
+      if(!j.pending) break;
+    }catch(e){}
+    await new Promise(r=>setTimeout(r,2500));
+  }
+  note("<b>We are still confirming your payment.</b><br><span style='color:var(--mut)'>If your bank has taken the money, your receipt will be ready shortly.</span><br><br><a class='btn' style='display:block;text-decoration:none' href='?r="+id+"'>Open my receipt</a>");
+}
 function showDone(p){
   last=p; $("form").classList.add("hide"); $("msg").classList.add("hide"); $("done").classList.remove("hide");
   $("d-amt").textContent=money(p.amount);
-  $("d-table").innerHTML=[["Receipt No",p.receiptNo],["Date",p.date],["Child",p.child],["Class",p.className],["Paid for",p.feeName],["Paid by",p.parentName],["Reference",p.ref],["Status","PAID"+(p.method==="demo"?" (demo)":"")]].map(([k,v])=>`<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("");
+  $("d-table").innerHTML=[["Receipt No",p.receiptNo],["Date",p.date],["Child",p.child],["Admission no.",p.admNo||"-"],["Class",p.className],["Paid for",p.feeName],["Paid by",p.parentName],["Reference",p.ref],["Status","PAID"+(p.method==="demo"?" (demo)":"")]].map(([k,v])=>`<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("");
   $("d-link").textContent="Receipt link (keep it): "+location.href.replace(/[?#].*$/,"")+"?r="+p.id;
   $("pay").disabled=false;
 }
 async function showReceiptById(id){
-  try{ const s=await db.collection("payments").doc(id).get(); if(!s.exists){ note("Receipt not found."); return; } showDone({id,...s.data()}); }
+  try{ const s=await db.collection("payments").doc(id).get(); if(!s.exists){ note("Receipt not found."); return; }
+    if(s.data().status!=="paid"){ note("<b>This payment is not confirmed yet.</b><br><span style='color:var(--mut)'>If you have just paid, wait a minute and refresh. If your bank took the money and it stays unconfirmed, contact the school office with this reference: "+esc(s.data().ref)+"</span><br><br><button class='btn' onclick='location.reload()'>Refresh</button>"); return; }
+    showDone({id,...s.data()}); }
   catch(e){ note("Could not open this receipt."); }
 }
 function again(){ location.href=location.href.replace(/[?#].*$/,""); }
@@ -138,7 +194,7 @@ async function downloadReceipt(){
   doc.setFontSize(9); doc.setFont("helvetica","normal"); if(SCHOOL.address) doc.text(String(SCHOOL.address),W/2+8,23,{align:"center",maxWidth:100});
   doc.setTextColor(0,0,0); doc.setFont("helvetica","bold"); doc.setFontSize(16); doc.text("PAYMENT RECEIPT",W/2,48,{align:"center"});
   doc.setFontSize(10); doc.setFont("helvetica","normal"); doc.text("Receipt No: "+p.receiptNo,12,58); doc.text("Date: "+p.date,W-12,58,{align:"right"});
-  const rows=[["Child",p.child],["Class",p.className||"-"],["Paid for",p.feeName],["Paid by",(p.parentName||"-")+(p.parentPhone?" ("+p.parentPhone+")":"")],["Reference",p.ref||p.receiptNo],["Status","PAID"+(p.method==="demo"?" (DEMO)":"")]];
+  const rows=[["Child",p.child],["Admission no.",p.admNo||"-"],["Class",p.className||"-"],["Paid for",p.feeName],["Paid by",(p.parentName||"-")+(p.parentPhone?" ("+p.parentPhone+")":"")],["Reference",p.ref||p.receiptNo],["Status","PAID"+(p.method==="demo"?" (DEMO)":"")]];
   let y=68; rows.forEach(([k,v])=>{ doc.setFont("helvetica","bold"); doc.text(k,12,y); doc.setFont("helvetica","normal"); doc.text(String(v),55,y,{maxWidth:W-67}); y+=9; doc.setDrawColor(200); doc.line(12,y-5.5,W-12,y-5.5); });
   doc.setFillColor(238,243,251); doc.rect(12,y+2,W-24,18,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(12); doc.text("AMOUNT PAID",16,y+13);
   doc.setFontSize(15); doc.text("NGN "+Number(p.amount||0).toLocaleString("en-NG"),W-16,y+13,{align:"right"});
