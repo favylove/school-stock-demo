@@ -11,6 +11,8 @@ window.SCHOOL = {
   themeColor: "#0D1B3E",
   categories: ["Uniforms", "Books", "Stationery", "Food", "Cleaning", "Sports", "Other"],
   recipientTypes: ["Student", "Teacher", "Class", "Department", "Other"],
+  demoMode: true,
+  payments: { mode: "demo" },
   firebase: {
     apiKey: "AIzaSyDHkb8uZ6zcKjEHKotbUHKxwJ3EsHklyEc",
     authDomain: "school-demo-665bb.firebaseapp.com",
