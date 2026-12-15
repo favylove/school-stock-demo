@@ -113,6 +113,8 @@ h2{font-size:17px;margin:16px 0 4px}
       <button data-p="dash" class="on" onclick="go('dash')">Home</button>
       <button data-p="items" onclick="go('items')">Items</button>
       <button data-p="hist" onclick="go('hist')">History</button>
+      <button data-p="fees" id="nav-fees" class="hide" onclick="go('fees')">Fees</button>
+      <button data-p="pay" id="nav-pay" class="hide" onclick="go('pay')">Payments</button>
       <button data-p="users" id="nav-users" class="hide" onclick="go('users')">Staff</button>
     </nav>
   </header>
@@ -123,6 +125,7 @@ h2{font-size:17px;margin:16px 0 4px}
       <div class="row" style="margin-top:14px">
         <button class="btn" onclick="openMove('out')">📤 Issue stock</button>
         <button class="btn" onclick="openMove('in')">📥 Receive stock</button>
+        <button class="btn ghost hide" id="seed-btn" onclick="seedDemo()">🧪 Load sample data</button>
       </div>
       <div class="stats" style="margin-top:12px" id="stats"></div>
       <h2>Low stock</h2><div id="lowlist" class="tw"></div>
@@ -164,6 +167,35 @@ h2{font-size:17px;margin:16px 0 4px}
       <h2>Staff accounts</h2>
       <div class="mut">New staff register themselves, then appear here as "pending". Choose a role and save.</div>
       <div class="tw" style="margin-top:10px"><table id="u-table"></table></div>
+    </div>
+
+    <!-- FEES -->
+    <div id="p-fees" class="hide">
+      <div class="row" style="margin-top:14px"><h2 style="margin:0">Fee types</h2><div style="flex:1"></div><button class="btn sm" onclick="openFee()">+ Add fee</button></div>
+      <div class="mut">These are the things parents can pay for. Leave the amount as 0 if the parent should type the amount (for example "Other payment").</div>
+      <div class="tw" style="margin-top:10px"><table id="f-table"></table></div>
+    </div>
+
+    <!-- PAYMENTS -->
+    <div id="p-pay" class="hide">
+      <div class="card">
+        <b>Parent payment link</b>
+        <div class="row" style="margin-top:6px"><input id="pay-link" readonly style="flex:1;min-width:200px"/><button class="btn sm" onclick="copyPayLink()">Copy</button></div>
+        <div class="mut" style="margin-top:6px">Send this link to parents. They choose the child's name and what they are paying for, then get an e-receipt.</div>
+        <div id="pay-demo-note" class="hide" style="margin-top:8px;color:#B45309;font-weight:700;font-size:13px">DEMO MODE: payments are pretend and no real money moves.</div>
+      </div>
+      <div class="card">
+        <div class="g2">
+          <div><label>From</label><input type="date" id="p-from"/></div><div><label>To</label><input type="date" id="p-to"/></div>
+          <div><label>Fee</label><select id="p-fee"><option value="">All fees</option></select></div>
+          <div><label>Search child / parent / receipt</label><input id="p-q"/></div>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="btn" onclick="loadPayments()">Show payments</button>
+        <button class="btn ghost" onclick="exportPay('xlsx')">⬇️ Excel</button><button class="btn ghost" onclick="exportPay('pdf')">⬇️ PDF</button></div>
+        <div class="mut" style="margin-top:6px">Shows the latest 500 payments.</div>
+      </div>
+      <div class="stats" id="p-stats" style="margin-bottom:10px"></div>
+      <div class="tw"><table id="p-table"></table></div>
     </div>
 
     <div class="foot" id="foot"></div>
@@ -244,15 +276,17 @@ async function onUser(u){
   $("pending").classList.add("hide"); $("app").classList.remove("hide");
   $("h-role").textContent=(me.name||"")+" · "+(me.role==="admin"?"Admin":"Storekeeper");
   $("nav-users").classList.toggle("hide",!isAdmin());
+  $("nav-fees").classList.toggle("hide",!isAdmin()); $("nav-pay").classList.toggle("hide",!isAdmin());
   $("i-add").classList.toggle("hide",!isAdmin());
   $("h-from").value=""; $("h-to").value="";
+  $("seed-btn").classList.toggle("hide",!(isAdmin()&&SCHOOL.demoMode));
   await loadItems(); go("dash");
 }
 /* ───────── navigation ───────── */
 function go(p){
-  ["dash","items","hist","users"].forEach(x=>$("p-"+x).classList.toggle("hide",x!==p));
+  ["dash","items","hist","users","fees","pay"].forEach(x=>$("p-"+x).classList.toggle("hide",x!==p));
   document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));
-  if(p==="dash") renderDash(); if(p==="items") renderItems(); if(p==="users") loadUsers();
+  if(p==="dash") renderDash(); if(p==="items") renderItems(); if(p==="users") loadUsers(); if(p==="fees") loadFees(); if(p==="pay") loadPayments();
   window.scrollTo(0,0);
 }
 /* ───────── items ───────── */
@@ -433,6 +467,123 @@ function exportHist(kind){
   const rows=histRows.map(r=>[r.date,r.itemName,r.type==="in"?"Received":r.type==="out"?"Issued":"Count",r.qty,r.qtyAfter,(r.recipientType?r.recipientType+": ":"")+(r.recipient||""),r.note||"",r.byName||""]);
   kind==="xlsx"?saveXlsx("History",head,rows,title("STOCK HISTORY")):savePdf("History",head,rows,title("STOCK HISTORY"),true);
 }
+
+/* ───────── fees ───────── */
+let fees=[], payRows=[];
+async function loadFees(){
+  $("f-table").innerHTML=`<tr><td class="mut" style="padding:12px">Loading…</td></tr>`;
+  try{
+    const s=await db.collection("feeTypes").get(); fees=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+    $("f-table").innerHTML=`<tr><th>Fee</th><th class="n">Amount</th><th>Status</th><th></th></tr>`+(fees.length?fees.map(f=>`<tr><td><b>${esc(f.name)}</b></td><td class="n">${Number(f.amount)>0?money(f.amount):"Parent types amount"}</td><td>${f.active===false?"Hidden":"Shown to parents"}</td><td><button class="btn sm ghost" onclick="openFee('${f.id}')">Edit</button></td></tr>`).join(""):`<tr><td colspan="4" class="mut">No fees yet. Tap “+ Add fee”.</td></tr>`);
+  }catch(e){ $("f-table").innerHTML=`<tr><td class="mut" style="padding:12px">${esc(dbErr(e))}</td></tr>`; }
+}
+function openFee(id){
+  const f=id?fees.find(x=>x.id===id):{name:"",amount:"",active:true};
+  openModal(`<h2 style="margin-top:0">${id?"Edit fee":"Add fee"}</h2>
+   <label>Name (what the parent sees)</label><input id="fe-name" value="${esc(f.name)}" placeholder="e.g. Term 1 School Fees"/>
+   <label>Amount (${esc(CUR())}). Use 0 if the parent types the amount</label><input id="fe-amt" type="number" min="0" inputmode="numeric" value="${esc(f.amount)}"/>
+   <label><input type="checkbox" id="fe-act" ${f.active===false?"":"checked"} style="width:auto;margin-right:6px"/>Show to parents</label>
+   <div class="row" style="margin-top:14px"><button class="btn" onclick="saveFee('${id||""}')">Save</button>${id?`<button class="btn red" onclick="delFee('${id}')">Delete</button>`:""}<button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
+}
+async function saveFee(id){
+  const name=$("fe-name").value.trim(); if(!name){ toast("Enter the fee name",true); return; }
+  const d={name,amount:Number($("fe-amt").value||0),active:$("fe-act").checked};
+  try{ const ref=id?db.collection("feeTypes").doc(id):db.collection("feeTypes").doc(); await ref.set(d,{merge:true}); closeModal(); toast("Saved"); loadFees(); }catch(e){ toast(dbErr(e),true); }
+}
+async function delFee(id){ if(!confirm("Delete this fee? Past payments stay in the records.")) return; try{ await db.collection("feeTypes").doc(id).delete(); closeModal(); loadFees(); }catch(e){ toast(dbErr(e),true); } }
+
+/* ───────── payments (admin view) ───────── */
+function payLinkUrl(){ return location.href.replace(/[^\/]*([?#].*)?$/,"")+"pay.html"; }
+function copyPayLink(){ const i=$("pay-link"); i.select(); try{ navigator.clipboard.writeText(i.value); }catch(e){ document.execCommand("copy"); } toast("Link copied"); }
+async function loadPayments(){
+  $("pay-link").value=payLinkUrl(); $("pay-demo-note").classList.toggle("hide",!(SCHOOL.payments&&SCHOOL.payments.mode==="demo"));
+  $("p-table").innerHTML=`<tr><td class="mut" style="padding:12px">Loading…</td></tr>`;
+  try{
+    if(!fees.length){ const fs=await db.collection("feeTypes").get(); fees=fs.docs.map(d=>({id:d.id,...d.data()})); }
+    const cur=$("p-fee").value; $("p-fee").innerHTML=`<option value="">All fees</option>`+fees.map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join(""); $("p-fee").value=cur;
+    const s=await db.collection("payments").orderBy("createdAt","desc").limit(500).get();
+    const from=$("p-from").value,to=$("p-to").value,fe=$("p-fee").value,q=$("p-q").value.trim().toLowerCase();
+    payRows=s.docs.map(d=>({id:d.id,...d.data()})).filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&(!fe||r.feeTypeId===fe)&&
+      (!q||(r.child+" "+r.parentName+" "+r.receiptNo+" "+(r.className||"")).toLowerCase().includes(q)));
+    const paid=payRows.filter(r=>r.status==="paid"), tot=paid.reduce((a,r)=>a+Number(r.amount||0),0);
+    $("p-stats").innerHTML=`<div class="stat"><b>${paid.length}</b><span>Payments</span></div><div class="stat"><b>${money(tot)}</b><span>Total received</span></div>`;
+    $("p-table").innerHTML=`<tr><th>Date</th><th>Receipt</th><th>Child</th><th>Class</th><th>Paid for</th><th class="n">Amount</th><th>Parent</th><th>Status</th><th></th></tr>`+
+     (payRows.length?payRows.map((r,i)=>`<tr><td style="white-space:nowrap">${esc(r.date)}</td><td>${esc(r.receiptNo)}</td><td><b>${esc(r.child)}</b></td><td>${esc(r.className||"")}</td><td>${esc(r.feeName)}</td><td class="n">${money(r.amount)}</td>
+       <td>${esc(r.parentName||"")}<br><span class="mut">${esc(r.parentPhone||"")}</span></td><td>${r.status==="paid"?`<span class="tag in">Paid${r.method==="demo"?" (demo)":""}</span>`:`<span class="tag adjust">${esc(r.status)}</span>`}</td>
+       <td>${r.status==="paid"?`<button class="btn sm ghost" onclick="receiptFor(${i})">Receipt</button>`:""}</td></tr>`).join(""):`<tr><td colspan="9" class="mut">No payments match.</td></tr>`);
+  }catch(e){ $("p-table").innerHTML=`<tr><td class="mut" style="padding:12px">${esc(dbErr(e))}</td></tr>`; }
+}
+function exportPay(kind){
+  if(!payRows.length){ toast("Click “Show payments” first",true); return; }
+  const head=["DATE","RECEIPT NO","CHILD","CLASS","PAID FOR","AMOUNT","PARENT","PHONE","STATUS"];
+  const rows=payRows.map(r=>[r.date,r.receiptNo,r.child,r.className||"",r.feeName,Number(r.amount||0),r.parentName||"",r.parentPhone||"",r.status+(r.method==="demo"?" (demo)":"")]);
+  kind==="xlsx"?saveXlsx("Payments",head,rows,title("PAYMENTS")):savePdf("Payments",head,rows.map(r=>r.map((v,i)=>i===5?fmt(v):v)),title("PAYMENTS"),true);
+}
+/* e-receipt (PDF) */
+async function logoDataUrl(){
+  try{ const r=await fetch("logo.jpg"); const b=await r.blob(); return await new Promise((res,rej)=>{ const f=new FileReader(); f.onload=()=>res(f.result); f.onerror=rej; f.readAsDataURL(b); }); }catch(e){ return ""; }
+}
+async function makeReceipt(p){
+  if(!window.jspdf||!window.jspdf.jsPDF){ toast("PDF library still loading, try again",true); return; }
+  const doc=new window.jspdf.jsPDF({unit:"mm",format:"a5"}); const W=148; const logo=await logoDataUrl();
+  doc.setFillColor(13,27,62); doc.rect(0,0,W,34,"F");
+  if(logo){ try{ doc.addImage(logo,"JPEG",8,6,22,22); }catch(e){} }
+  doc.setTextColor(255,255,255); doc.setFont("helvetica","bold"); doc.setFontSize(13); doc.text(String(SCHOOL.name||"").toUpperCase(),W/2+8,16,{align:"center",maxWidth:100});
+  doc.setFontSize(9); doc.setFont("helvetica","normal"); if(SCHOOL.address) doc.text(String(SCHOOL.address),W/2+8,23,{align:"center",maxWidth:100});
+  doc.setTextColor(0,0,0); doc.setFont("helvetica","bold"); doc.setFontSize(16); doc.text("PAYMENT RECEIPT",W/2,48,{align:"center"});
+  doc.setFontSize(10); doc.setFont("helvetica","normal"); doc.text("Receipt No: "+p.receiptNo,12,58); doc.text("Date: "+p.date,W-12,58,{align:"right"});
+  const rows=[["Child",p.child],["Class",p.className||"-"],["Paid for",p.feeName],["Paid by",(p.parentName||"-")+(p.parentPhone?" ("+p.parentPhone+")":"")],["Reference",p.ref||p.receiptNo],["Status","PAID"+(p.method==="demo"?" (DEMO)":"")]];
+  let y=68; rows.forEach(([k,v])=>{ doc.setFont("helvetica","bold"); doc.text(k,12,y); doc.setFont("helvetica","normal"); doc.text(String(v),55,y,{maxWidth:W-67}); y+=9; doc.setDrawColor(200); doc.line(12,y-5.5,W-12,y-5.5); });
+  doc.setFillColor(238,243,251); doc.rect(12,y+2,W-24,18,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(12); doc.text("AMOUNT PAID",16,y+13);
+  doc.setFontSize(15); doc.text("NGN "+Number(p.amount||0).toLocaleString("en-NG"),W-16,y+13,{align:"right"});
+  doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(90);
+  doc.text("Thank you for your payment.",W/2,y+32,{align:"center"});
+  if(p.method==="demo"){ doc.setTextColor(180,83,9); doc.setFont("helvetica","bold"); doc.text("DEMO RECEIPT: no real money was paid.",W/2,y+39,{align:"center"}); }
+  doc.save(`Receipt_${p.receiptNo}.pdf`);
+}
+function receiptFor(i){ makeReceipt(payRows[i]); }
+
+/* ───────── demo sample data ───────── */
+async function seedDemo(){
+  if(!isAdmin()||!SCHOOL.demoMode) return;
+  if(items.length&&!confirm("Sample data will be added to what is already here. Continue?")) return;
+  const btn=$("seed-btn"); btn.disabled=true; toast("Adding sample data…");
+  const ts=()=>firebase.firestore.FieldValue.serverTimestamp();
+  try{
+    const list=[["School Shirt (Boys)","Uniforms",3500,120,20],["School Skirt (Girls)","Uniforms",3800,90,20],["Sports T-shirt","Uniforms",2500,80,15],["Cardigan","Uniforms",6500,40,10],
+      ["Mathematics Textbook","Books",2800,60,10],["English Textbook","Books",2600,55,10],["Exercise Book (80 leaves)","Stationery",400,500,100],["Biro (pack of 10)","Stationery",1200,40,10],
+      ["Cleaning Liquid (5L)","Cleaning",3200,12,5],["Football","Sports",7500,4,5]];
+    const made=[];
+    for(const [name,category,price,qty,minQty] of list){
+      const ref=db.collection("items").doc();
+      await db.runTransaction(async tx=>{
+        tx.set(ref,{name,category,unit:"pcs",price,minQty,qty,createdAt:ts()});
+        tx.set(db.collection("movements").doc(),{itemId:ref.id,itemName:name,category,unit:"pcs",price,type:"in",qty,qtyBefore:0,qtyAfter:qty,recipientType:"",recipient:"Opening stock",note:"Opening stock",date:today(),byUid:me.uid,byName:me.name||"",ts:ts()});
+      });
+      made.push({id:ref.id,name,category,price,qty});
+    }
+    const issues=[[0,3,"Student","Ada Obi (Primary 3)"],[1,2,"Student","Grace Eze (Primary 5)"],[6,10,"Class","Primary 2"],[4,1,"Student","Tunde Bello (JSS 1)"],[9,1,"Department","Sports"]];
+    for(const [ix,q,rt,rec] of issues){
+      const m=made[ix];
+      await db.runTransaction(async tx=>{
+        const ref=db.collection("items").doc(m.id), snap=await tx.get(ref), before=Number(snap.data().qty||0), after=before-q;
+        tx.update(ref,{qty:after});
+        tx.set(db.collection("movements").doc(),{itemId:m.id,itemName:m.name,category:m.category,unit:"pcs",price:m.price,type:"out",qty:q,qtyBefore:before,qtyAfter:after,recipientType:rt,recipient:rec,note:"Sample",date:today(),byUid:me.uid,byName:me.name||"",ts:ts()});
+      });
+    }
+    const feeList=[["Term 1 School Fees",150000],["Uniform",12000],["Textbooks",18000],["Excursion",5000],["Other payment",0]];
+    const feeIds=[];
+    for(const [name,amount] of feeList){ const r=db.collection("feeTypes").doc(); await r.set({name,amount,active:true}); feeIds.push({id:r.id,name,amount}); }
+    const pays=[["Ada Obi","Primary 3","Mrs Obi","08011111111",0],["Grace Eze","Primary 5","Mr Eze","08022222222",1],["Tunde Bello","JSS 1","Mrs Bello","08033333333",2],["Chidi Okeke","SS 1","Mr Okeke","08044444444",0],["Amina Yusuf","Nursery 2","Mrs Yusuf","08055555555",3]];
+    for(const [child,className,parentName,parentPhone,fi] of pays){
+      const f=feeIds[fi], code=Math.random().toString(36).slice(2,7).toUpperCase(), rn="RCP-"+today().replace(/-/g,"")+"-"+code;
+      await db.collection("payments").doc().set({child,className,parentName,parentPhone,parentEmail:"",feeTypeId:f.id,feeName:f.name,amount:f.amount,status:"paid",method:"demo",ref:"DEMO-"+code,receiptNo:rn,date:today(),createdAt:ts()});
+    }
+    toast("Sample data added"); await loadItems(); renderDash(); fees=[];
+  }catch(e){ toast(dbErr(e),true); }
+  btn.disabled=false;
+}
+
 /* confirm before an accidental refresh (each refresh re-reads the database) */
 window.addEventListener("beforeunload",e=>{ if(me&&!$("app").classList.contains("hide")){ e.preventDefault(); e.returnValue=""; } });
 window.addEventListener("load",init);
