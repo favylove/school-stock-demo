@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Pay School Fees</title>
+<link rel="icon" href="logo.jpg"/>
+<script src="school-config.js"></script>
+<script>if(!window.SCHOOL){ window.SCHOOL={missing:true,name:"",firebase:{}}; }</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<style>
+:root{--pri:#0D1B3E;--bg:#EEF3FB;--line:#CBD5E1;--mut:#64748B}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:#0F172A;font-size:15px}
+header{background:var(--pri);color:#fff;padding:14px;display:flex;gap:12px;align-items:center;justify-content:center;text-align:left}
+header img{width:46px;height:46px;border-radius:10px;object-fit:cover}
+header b{display:block;font-size:15px}header span{font-size:12px;opacity:.85}
+.wrap{max-width:480px;margin:0 auto;padding:14px 14px 60px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+label{display:block;font-size:12px;font-weight:700;color:var(--mut);margin:12px 0 4px}
+input,select{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
+.btn{width:100%;background:var(--pri);color:#fff;border:0;border-radius:10px;padding:14px;font:inherit;font-weight:800;margin-top:16px;cursor:pointer}
+.btn.ghost{background:#E2E8F0;color:#0F172A;margin-top:10px}
+.btn:disabled{opacity:.5}
+.demo{background:#FEF3C7;color:#92400E;border-radius:10px;padding:10px;font-weight:700;font-size:13px;text-align:center}
+.err{color:#B91C1C;font-weight:700;font-size:14px;margin-top:10px}
+.amt{font-size:26px;font-weight:900;text-align:center;margin:6px 0}
+.ok{color:#166534;font-size:20px;font-weight:900;text-align:center}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:8px 4px;border-top:1px solid #E2E8F0;vertical-align:top}td:first-child{color:var(--mut);font-weight:700;width:38%}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header><img id="logo" src="logo.jpg" alt=""/><div><b id="sname"></b><span>School payments</span></div></header>
+<div class="wrap">
+
+  <div id="form" class="card hide">
+    <div id="demo" class="demo hide">DEMO: this is a practice payment. No real money moves.</div>
+    <h2 style="margin:12px 0 0;font-size:18px">Make a payment</h2>
+    <label>What are you paying for?</label><select id="fee" onchange="feeChanged()"></select>
+    <div id="amtbox"><div class="amt" id="amt"></div></div>
+    <div id="custom" class="hide"><label>Amount</label><input id="cust" type="number" min="1" inputmode="numeric"/></div>
+    <label>Child's full name</label><input id="child" autocomplete="off"/>
+    <label>Child's class</label><input id="cls" placeholder="e.g. Primary 3"/>
+    <label>Parent's name</label><input id="pname" autocomplete="name"/>
+    <label>Parent's phone number</label><input id="pphone" type="tel" inputmode="tel" autocomplete="tel"/>
+    <label>Email (optional)</label><input id="pemail" type="email" autocomplete="email"/>
+    <div class="err" id="err"></div>
+    <button class="btn" id="pay" onclick="pay()">Pay</button>
+  </div>
+
+  <div id="done" class="card hide">
+    <div class="ok">✓ Payment received</div>
+    <div class="amt" id="d-amt"></div>
+    <table id="d-table"></table>
+    <button class="btn" onclick="downloadReceipt()">⬇️ Download receipt (PDF)</button>
+    <button class="btn ghost" onclick="again()">Make another payment</button>
+    <div style="font-size:12px;color:var(--mut);margin-top:10px;word-break:break-all" id="d-link"></div>
+  </div>
+
+  <div id="msg" class="card hide" style="text-align:center"></div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=t=>String(t==null?"":t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=n=>(SCHOOL.currency||"₦")+Number(n||0).toLocaleString("en-NG");
+let db,fees=[],last=null;
+function today(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function note(t){ $("form").classList.add("hide"); $("done").classList.add("hide"); const m=$("msg"); m.classList.remove("hide"); m.innerHTML=t; }
+async function init(){
+  if(SCHOOL.themeColor) document.documentElement.style.setProperty("--pri",SCHOOL.themeColor);
+  $("sname").textContent=SCHOOL.name||""; document.title=(SCHOOL.name||"School")+" Payments";
+  if(SCHOOL.missing||!SCHOOL.firebase||!SCHOOL.firebase.apiKey){ note("School settings are missing."); return; }
+  if(typeof firebase==="undefined"){ note("Could not load. Check your internet and reload."); return; }
+  firebase.initializeApp(SCHOOL.firebase); db=firebase.firestore();
+  const rid=new URLSearchParams(location.search).get("r");
+  if(rid){ return showReceiptById(rid); }
+  const mode=(SCHOOL.payments&&SCHOOL.payments.mode)||"";
+  if(mode!=="demo"){ note("<b>Online payment is not open yet.</b><br><span style='color:var(--mut)'>Please check with the school office.</span>"); return; }
+  $("demo").classList.remove("hide");
+  try{
+    const s=await db.collection("feeTypes").get();
+    fees=s.docs.map(d=>({id:d.id,...d.data()})).filter(f=>f.active!==false).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  }catch(e){ note("Could not load the fee list. Please try again."); return; }
+  if(!fees.length){ note("No fees are available to pay yet."); return; }
+  $("fee").innerHTML=fees.map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join("");
+  $("form").classList.remove("hide"); feeChanged();
+}
+function curFee(){ return fees.find(f=>f.id===$("fee").value); }
+function feeChanged(){
+  const f=curFee(); if(!f) return; const fixed=Number(f.amount)>0;
+  $("amtbox").classList.toggle("hide",!fixed); $("custom").classList.toggle("hide",fixed);
+  $("amt").textContent=money(f.amount); $("pay").textContent=fixed?"Pay "+money(f.amount):"Pay";
+}
+async function pay(){
+  const f=curFee(), err=$("err"); err.textContent="";
+  const child=$("child").value.trim(), cls=$("cls").value.trim(), pname=$("pname").value.trim(), phone=$("pphone").value.trim(), email=$("pemail").value.trim();
+  const amount=Number(f.amount)>0?Number(f.amount):Number($("cust").value);
+  if(child.length<3){ err.textContent="Enter the child's full name."; return; }
+  if(!cls){ err.textContent="Enter the child's class."; return; }
+  if(!pname){ err.textContent="Enter the parent's name."; return; }
+  if(phone.replace(/\D/g,"").length<7){ err.textContent="Enter a valid phone number."; return; }
+  if(!(amount>0)||amount>5000000){ err.textContent="Enter a valid amount."; return; }
+  const code=Math.random().toString(36).slice(2,7).toUpperCase();
+  const p={child,className:cls,parentName:pname,parentPhone:phone,parentEmail:email,feeTypeId:f.id,feeName:f.name,amount,
+    status:"paid",method:"demo",ref:"DEMO-"+code,receiptNo:"RCP-"+today().replace(/-/g,"")+"-"+code,date:today(),
+    createdAt:firebase.firestore.FieldValue.serverTimestamp()};
+  $("pay").disabled=true; $("pay").textContent="Processing…";
+  try{
+    const ref=db.collection("payments").doc(); await ref.set(p); p.id=ref.id; showDone(p);
+  }catch(e){ err.textContent="Payment could not be saved. Please try again."; $("pay").disabled=false; feeChanged(); }
+}
+function showDone(p){
+  last=p; $("form").classList.add("hide"); $("msg").classList.add("hide"); $("done").classList.remove("hide");
+  $("d-amt").textContent=money(p.amount);
+  $("d-table").innerHTML=[["Receipt No",p.receiptNo],["Date",p.date],["Child",p.child],["Class",p.className],["Paid for",p.feeName],["Paid by",p.parentName],["Reference",p.ref],["Status","PAID"+(p.method==="demo"?" (demo)":"")]].map(([k,v])=>`<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("");
+  $("d-link").textContent="Receipt link (keep it): "+location.href.replace(/[?#].*$/,"")+"?r="+p.id;
+  $("pay").disabled=false;
+}
+async function showReceiptById(id){
+  try{ const s=await db.collection("payments").doc(id).get(); if(!s.exists){ note("Receipt not found."); return; } showDone({id,...s.data()}); }
+  catch(e){ note("Could not open this receipt."); }
+}
+function again(){ location.href=location.href.replace(/[?#].*$/,""); }
+async function logoDataUrl(){
+  try{ const r=await fetch("logo.jpg"); const b=await r.blob(); return await new Promise((res,rej)=>{ const f=new FileReader(); f.onload=()=>res(f.result); f.onerror=rej; f.readAsDataURL(b); }); }catch(e){ return ""; }
+}
+async function downloadReceipt(){
+  const p=last; if(!p) return;
+  if(!window.jspdf||!window.jspdf.jsPDF){ alert("PDF tool still loading, try again in a moment."); return; }
+  const doc=new window.jspdf.jsPDF({unit:"mm",format:"a5"}), W=148, logo=await logoDataUrl();
+  doc.setFillColor(13,27,62); doc.rect(0,0,W,34,"F");
+  if(logo){ try{ doc.addImage(logo,"JPEG",8,6,22,22); }catch(e){} }
+  doc.setTextColor(255,255,255); doc.setFont("helvetica","bold"); doc.setFontSize(13); doc.text(String(SCHOOL.name||"").toUpperCase(),W/2+8,16,{align:"center",maxWidth:100});
+  doc.setFontSize(9); doc.setFont("helvetica","normal"); if(SCHOOL.address) doc.text(String(SCHOOL.address),W/2+8,23,{align:"center",maxWidth:100});
+  doc.setTextColor(0,0,0); doc.setFont("helvetica","bold"); doc.setFontSize(16); doc.text("PAYMENT RECEIPT",W/2,48,{align:"center"});
+  doc.setFontSize(10); doc.setFont("helvetica","normal"); doc.text("Receipt No: "+p.receiptNo,12,58); doc.text("Date: "+p.date,W-12,58,{align:"right"});
+  const rows=[["Child",p.child],["Class",p.className||"-"],["Paid for",p.feeName],["Paid by",(p.parentName||"-")+(p.parentPhone?" ("+p.parentPhone+")":"")],["Reference",p.ref||p.receiptNo],["Status","PAID"+(p.method==="demo"?" (DEMO)":"")]];
+  let y=68; rows.forEach(([k,v])=>{ doc.setFont("helvetica","bold"); doc.text(k,12,y); doc.setFont("helvetica","normal"); doc.text(String(v),55,y,{maxWidth:W-67}); y+=9; doc.setDrawColor(200); doc.line(12,y-5.5,W-12,y-5.5); });
+  doc.setFillColor(238,243,251); doc.rect(12,y+2,W-24,18,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(12); doc.text("AMOUNT PAID",16,y+13);
+  doc.setFontSize(15); doc.text("NGN "+Number(p.amount||0).toLocaleString("en-NG"),W-16,y+13,{align:"right"});
+  doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(90); doc.text("Thank you for your payment.",W/2,y+32,{align:"center"});
+  if(p.method==="demo"){ doc.setTextColor(180,83,9); doc.setFont("helvetica","bold"); doc.text("DEMO RECEIPT: no real money was paid.",W/2,y+39,{align:"center"}); }
+  doc.save("Receipt_"+p.receiptNo+".pdf");
+}
+window.addEventListener("load",init);
+</script>
+</body>
+</html>
